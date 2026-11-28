@@ -1,6 +1,6 @@
 # Maintainer: henw_ <https://github.com/aahspaghetticode>
 pkgname=crunch-o-meter
-pkgver=1.1.0
+pkgver=1.2.0
 pkgrel=1
 pkgdesc="Server for the Crunch-o-meter Android app: BOINC tasks, Gridcoin magnitude, CPU/GPU stats and LACT settings"
 arch=('any')
@@ -17,7 +17,7 @@ optdepends=(
 )
 install=crunch-o-meter.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('e49f281b1b80f78e1a646f9df6c68f13f7e15cddf1cdc925176c818128b59f8f')
+sha256sums=('a7042b2368e55bc99d04f82bf4de4408bcf19d8edfb569d246bf23aff7b151ac')
 
 build() {
   cd "$pkgname-$pkgver/server"
