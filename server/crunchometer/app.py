@@ -16,9 +16,13 @@ from .config import Config
 from .earnings import EarningsTracker, default_state_file, wallet_total
 from .gridcoin import GridcoinClient
 from .lact import LactReader
+from .power import PowerLog, PowerSampler, default_power_file
 from .system import SystemSampler
 
 log = logging.getLogger("crunchometer")
+
+
+SECTIONS = ("boinc", "gridcoin", "system", "lact", "power")
 
 
 def _section(data=None, error: str | None = None) -> dict:
@@ -32,11 +36,13 @@ class State:
         self.gridcoin = GridcoinClient(cfg.gridcoin)
         self.lact = LactReader(cfg.lact)
         self.system = SystemSampler(cfg.system.history_samples)
+        self.power = PowerSampler(cfg.power)
+        self.power_log = PowerLog(cfg.power.state_file or default_power_file(), cfg.power.average_hours)
         g = cfg.gridcoin
         self.earnings = EarningsTracker(g.rate_state_file or default_state_file(),
                                         g.rate_window_hours, g.rate_jump_threshold)
         empty = {"ok": False, "error": "not polled yet", "updated_at": None, "data": None}
-        self.cache = {k: dict(empty) for k in ("boinc", "gridcoin", "system", "lact")}
+        self.cache = {k: dict(empty) for k in SECTIONS}
         if not cfg.lact.enabled:
             self.cache["lact"]["error"] = "disabled in config"
 
@@ -61,6 +67,12 @@ class State:
                 prev = self.cache[name].get("data")
                 self.cache[name] = {**_section(prev, msg)}
             await asyncio.sleep(interval)
+
+    def _power(self):
+        data = self.power.sample(self.cache["system"].get("data"))
+        self.power_log.add(data["watts"])
+        data["average"] = self.power_log.average()
+        return data
 
     def _gridcoin(self):
         projects = (self.cache["boinc"].get("data") or {}).get("projects") or []
@@ -89,6 +101,8 @@ class State:
             self._loop("system", c.system.poll_seconds, self.system.sample),
             self._loop("boinc", c.boinc.poll_seconds, self.boinc.snapshot),
             self._loop("gridcoin", c.gridcoin.poll_seconds, self._gridcoin, wait_for="boinc"),
+            # GPU watts and CPU load come from the system section.
+            self._loop("power", c.power.poll_seconds, self._power, wait_for="system"),
         ]
         if c.lact.enabled:
             loops.append(self._loop("lact", c.lact.poll_seconds, self.lact.snapshot))
@@ -109,6 +123,7 @@ def create_app(cfg: Config) -> FastAPI:
         await asyncio.gather(*tasks, return_exceptions=True)
         state.system.close()
         state.earnings.save()
+        state.power_log.save()
 
     app = FastAPI(title="Crunch-o-meter", version=__version__, lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
@@ -130,7 +145,7 @@ def create_app(cfg: Config) -> FastAPI:
     async def summary():
         return {"version": __version__, "generated_at": time.time(), **state.cache}
 
-    for name in ("boinc", "gridcoin", "system", "lact"):
+    for name in SECTIONS:
         def make(n):
             async def endpoint():
                 return state.cache[n]

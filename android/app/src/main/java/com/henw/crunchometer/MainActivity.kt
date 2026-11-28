@@ -73,9 +73,9 @@ private fun MonitorApp(vm: MonitorViewModel = viewModel()) {
     var tabName by rememberSaveable {
         mutableStateOf(if (state.settings.isConfigured) Tab.Tasks.name else Tab.Settings.name)
     }
-    // The Machines tab is only worth its space with two or more machines.
+    // The Machines tab is only worth its space with two or more machines, or a facility to cost.
     val multi = state.settings.servers.size > 1
-    val tabs = Tab.entries.filter { it != Tab.Machines || multi }
+    val tabs = Tab.entries.filter { it != Tab.Machines || multi || state.settings.facilities.isNotEmpty() }
     val tab = tabs.firstOrNull { it.name == tabName } ?: Tab.Tasks
 
     // Poll only while the app is on screen.
@@ -99,7 +99,12 @@ private fun MonitorApp(vm: MonitorViewModel = viewModel()) {
                     Column {
                         Text(tab.label)
                         if (tab == Tab.Machines) {
-                            Subtitle("${state.settings.servers.size} machines")
+                            val n = state.settings.servers.size
+                            val f = state.settings.facilities.size
+                            Subtitle(
+                                (if (f > 0) "$f ${if (f == 1) "facility" else "facilities"} · " else "") +
+                                    "$n ${if (n == 1) "machine" else "machines"}",
+                            )
                         } else {
                             MachineSwitcher(state, multi, onSelect = vm::selectServer)
                         }
@@ -149,7 +154,8 @@ private fun MonitorApp(vm: MonitorViewModel = viewModel()) {
             val s = state.summary
             when (tab) {
                 Tab.Machines -> MachinesScreen(
-                    servers = state.settings.servers,
+                    settings = state.settings,
+                    reports = state.facilityReports(),
                     machine = state::machine,
                     nameOf = state::nameOf,
                     selectedId = state.selected?.id,
@@ -158,7 +164,7 @@ private fun MonitorApp(vm: MonitorViewModel = viewModel()) {
                 )
                 Tab.Tasks -> TasksScreen(s?.boinc ?: Section(), contentPadding)
                 Tab.Gridcoin -> GridcoinScreen(s?.gridcoin ?: Section(), s?.boinc ?: Section(), contentPadding)
-                Tab.System -> SystemScreen(s?.system ?: Section(), s?.lact ?: Section(), contentPadding)
+                Tab.System -> SystemScreen(s?.system ?: Section(), s?.lact ?: Section(), s?.power ?: Section(), contentPadding)
                 Tab.Settings -> SettingsScreen(
                     settings = state.settings,
                     nameOf = state::nameOf,
@@ -166,6 +172,10 @@ private fun MonitorApp(vm: MonitorViewModel = viewModel()) {
                     onDeleteServer = vm::deleteServer,
                     onRefreshChange = vm::setRefreshSeconds,
                     onAlertsChange = vm::setAlerts,
+                    onSaveFacility = vm::saveFacility,
+                    onDeleteFacility = vm::deleteFacility,
+                    onCurrencyChange = vm::setCurrency,
+                    onGrcPriceChange = vm::setGrcPrice,
                     onTest = vm::testConnection,
                     donations = state.donations,
                     onShowDonation = vm::openDonationDialog,

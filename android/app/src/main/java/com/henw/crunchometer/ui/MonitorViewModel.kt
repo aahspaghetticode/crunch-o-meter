@@ -20,6 +20,9 @@ import com.henw.crunchometer.data.ApiException
 import com.henw.crunchometer.data.AppSettings
 import com.henw.crunchometer.data.DonationState
 import com.henw.crunchometer.data.Donations
+import com.henw.crunchometer.data.Energy
+import com.henw.crunchometer.data.Facility
+import com.henw.crunchometer.data.FacilityReport
 import com.henw.crunchometer.data.Server
 import com.henw.crunchometer.data.SettingsStore
 import com.henw.crunchometer.data.Summary
@@ -54,6 +57,12 @@ data class UiState(
 
     /** The name to show for [server]: its own name, or the hostname it reports. */
     fun nameOf(server: Server): String = server.displayName(machine(server.id).summary?.system?.data?.hostname)
+
+    /** Electricity cost and earnings per facility, from the last summary each machine sent. */
+    fun facilityReports(): List<FacilityReport> = Energy.reports(
+        settings,
+        machines.mapNotNull { (id, m) -> m.summary?.let { id to it } }.toMap(),
+    )
 }
 
 class MonitorViewModel(app: Application) : AndroidViewModel(app) {
@@ -164,17 +173,47 @@ class MonitorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Adds [server], or replaces the one with the same id. */
     fun saveServer(server: Server) {
+        val old = _state.value.settings.servers.firstOrNull { it.id == server.id }
         changeSettings { s ->
-            val servers = if (s.servers.any { it.id == server.id }) s.servers.map { if (it.id == server.id) server else it }
+            val servers = if (old != null) s.servers.map { if (it.id == server.id) server else it }
             else s.servers + server
             s.copy(servers = servers)
         }
+        if (old != null && old.url == server.url && old.token == server.token) return  // just renamed
         // Its old numbers may be from a different URL; start that machine fresh.
         _state.update { it.copy(machines = it.machines - server.id) }
         lastWidgetPushMs.remove(server.id)
         restartPolling()
         WidgetRefresher.refreshSoon(getApplication())
     }
+
+    /** Adds or updates [facility] and makes [serverIds] its machines, moving them out of any other. */
+    fun saveFacility(facility: Facility, serverIds: Set<String>) = changeSettings { s ->
+        val facilities = if (s.facilities.any { it.id == facility.id }) s.facilities.map { if (it.id == facility.id) facility else it }
+        else s.facilities + facility
+        s.copy(
+            facilities = facilities,
+            servers = s.servers.map {
+                when {
+                    it.id in serverIds -> it.copy(facilityId = facility.id)
+                    it.facilityId == facility.id -> it.copy(facilityId = null)
+                    else -> it
+                }
+            },
+        )
+    }
+
+    /** Its machines stay, just in no facility. */
+    fun deleteFacility(id: String) = changeSettings { s ->
+        s.copy(
+            facilities = s.facilities.filterNot { it.id == id },
+            servers = s.servers.map { if (it.facilityId == id) it.copy(facilityId = null) else it },
+        )
+    }
+
+    fun setCurrency(symbol: String) = changeSettings { it.copy(currency = symbol) }
+
+    fun setGrcPrice(price: Double?) = changeSettings { it.copy(grcPrice = price) }
 
     fun deleteServer(id: String) {
         changeSettings { s ->

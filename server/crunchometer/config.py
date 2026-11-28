@@ -75,6 +75,26 @@ class LactConfig:
 
 
 @dataclass
+class PowerConfig:
+    poll_seconds: float = 10.0
+    # Watts for the parts no sensor reports: motherboard, RAM, drives, fans.
+    other_watts: float = 30.0
+    # How much of the wall power the PSU passes on to the parts. ~0.9 for 80 Plus Gold.
+    psu_efficiency: float = 0.9
+    # CPU watts at 100% load, used when RAPL can't be read. 0 = the CPU's rated TDP from RAPL.
+    cpu_watts: float = 0.0
+    # Wall watts you measured yourself, e.g. with a plug-in meter. Replaces everything above. 0 = off.
+    watts: float = 0.0
+    # A smart plug's JSON status URL, and the dotted path to its watts reading.
+    meter_url: str = ""
+    meter_field: str = ""
+    # The app works out the electricity bill from the average over this many hours.
+    average_hours: float = 24.0
+    # Where samples are kept between restarts. Empty means ~/.local/state/crunch-o-meter/.
+    state_file: str = ""
+
+
+@dataclass
 class ServerConfig:
     # 127.0.0.1 + `tailscale serve` is the recommended setup (HTTPS, tailnet only).
     # Alternatively set this to the host's Tailscale IP (100.x.y.z).
@@ -90,6 +110,7 @@ class Config:
     gridcoin: GridcoinConfig = field(default_factory=GridcoinConfig)
     system: SystemConfig = field(default_factory=SystemConfig)
     lact: LactConfig = field(default_factory=LactConfig)
+    power: PowerConfig = field(default_factory=PowerConfig)
     source_path: Path | None = None
 
 
@@ -111,7 +132,7 @@ def load_config(path: str | Path | None = None) -> Config:
                     raw = tomllib.load(fh)
             except tomllib.TOMLDecodeError as exc:
                 raise ConfigError(f"{candidate}: {exc}") from exc
-            for section in ("server", "boinc", "gridcoin", "system", "lact"):
+            for section in ("server", "boinc", "gridcoin", "system", "lact", "power"):
                 if section in raw:
                     _apply(getattr(cfg, section), raw[section])
             cfg.source_path = candidate
@@ -131,6 +152,11 @@ def load_config(path: str | Path | None = None) -> Config:
             "Generate one with: crunch-o-meter gen-token"
         )
     cfg.server.token = token
+    p = cfg.power
+    if not 0.3 <= p.psu_efficiency <= 1:
+        raise ConfigError(f"[power] psu_efficiency must be between 0.3 and 1, not {p.psu_efficiency}")
+    if p.meter_url and not p.meter_field:
+        raise ConfigError("[power] meter_url is set but meter_field isn't: say which JSON field holds the watts")
     if cfg.server.bind_host in ("0.0.0.0", "::"):
         log.warning("bind_host is %s: the API is reachable on every interface, not just Tailscale",
                     cfg.server.bind_host)

@@ -20,6 +20,8 @@ data class Summary(
     val gridcoin: Section<GridcoinData> = Section(),
     val system: Section<SystemData> = Section(),
     val lact: Section<LactData> = Section(),
+    /** Missing (ok = false, no data) from older servers. */
+    val power: Section<PowerData> = Section(),
 )
 
 // ---- BOINC ---------------------------------------------------------------
@@ -199,3 +201,33 @@ data class LactGpu(
 
 @Serializable
 data class Setting(val key: String = "", val value: String = "")
+
+// ---- Power -----------------------------------------------------------------
+
+@Serializable
+data class PowerData(
+    /** Wall watts right now: the server's best figure. */
+    val watts: Double = 0.0,
+    /** "sensors" (parts added up), "meter" (a smart plug) or "config" (set by hand on the server). */
+    val source: String = "sensors",
+    @SerialName("cpu_w") val cpuW: Double? = null,
+    /** "rapl" (measured), "load" (estimated from CPU load) or null when unknown. */
+    @SerialName("cpu_source") val cpuSource: String? = null,
+    @SerialName("gpu_w") val gpuW: Double = 0.0,
+    /** The server's allowance for parts without a sensor. */
+    @SerialName("other_w") val otherW: Double = 0.0,
+    @SerialName("psu_efficiency") val psuEfficiency: Double = 1.0,
+    /** Mean over the server's window (24 h by default); null for its first 10 minutes. */
+    val average: PowerAverage? = null,
+    val notes: List<String> = emptyList(),
+) {
+    /** What the electricity cost is based on: the average once there is one. */
+    val billingWatts: Double get() = average?.watts ?: watts
+}
+
+@Serializable
+data class PowerAverage(
+    val watts: Double = 0.0,
+    /** How many hours of readings the average covers. */
+    val hours: Double = 0.0,
+)

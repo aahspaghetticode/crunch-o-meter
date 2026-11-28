@@ -10,6 +10,7 @@ Keep an eye on your BOINC machine from your phone.
 - **Gridcoin:** your magnitude, wallet balance and pending research reward.
 - **System:** CPU and GPU load with live graphs, temperatures, clocks, power draw, VRAM and fan speed.
 - **LACT:** your GPU overclock, power limit and fan settings, view-only.
+- **Facilities:** group machines by where they're plugged in, set each place's electricity price, and see what they cost to run against the Gridcoin they earn.
 - **Home screen widget:** the key numbers at a glance, transparent by default.
 
 Free, open source, no ads, no trackers.
@@ -103,6 +104,22 @@ The widget updates every 15 minutes (Android doesn't allow more often in the bac
 
 Under **Settings → Notifications** you can get alerted when a machine goes offline (and when it's back), runs out of work, has a task fail, or gets hotter than a limit you choose. They're off until you turn them on. The app checks about every 15 minutes, also while it's closed, and notifies once when something changes rather than on every check. Each kind has its own channel in Android's notification settings, so you can silence one without the others.
 
+### Facilities and electricity cost
+
+Under **Settings → Facilities**, tap **Add facility**, give it a name (Home, Garage…), enter your electricity price per kWh from your bill, and tick the machines plugged in there. Each machine can be in one facility.
+
+The **Machines** tab then shows a card per facility with:
+
+- its power draw, kWh per day and month, and the electricity cost per day and month,
+- the Gridcoin its machines earn per day, and what each GRC costs you in electricity.
+
+Set a **GRC price** under the facilities list to see the profit or loss per day and month as well. The app doesn't look prices up online, so update it when you like.
+
+How the numbers are worked out:
+
+- **Electricity** uses each machine's average power over the last 24 hours, once it has 10 minutes of readings, and its current draw before that. See [Power draw](#power-draw) for where the watts come from.
+- **Gridcoin** starts from your wallet's earning rate, the GRC per day on the Gridcoin tab. That needs the wallet running on one of your machines, and includes staking rewards. Each machine gets the part of it that matches its share of your BOINC RAC, project by project. If other computers crunch for your account too, their part isn't counted in any facility. When `mag_per_rac` factors are set in the server configs for every project you run, RAC is weighted by them, because a point of RAC earns more on some projects than others.
+
 ## Gridcoin wallet
 
 Crunch-o-meter reads your magnitude and balance from the wallet on the same computer. Turn on the wallet's local RPC by adding these lines to `gridcoinresearch.conf` in your wallet's data folder (usually `~/.GridcoinResearch/`):
@@ -122,6 +139,40 @@ conf_file = "/path/to/your/gridcoinresearch.conf"
 ```
 
 When the wallet isn't running, the app can show an estimate from your BOINC RAC instead. That needs per-project factors in the config; the comments in `config.example.toml` explain how.
+
+## Power draw
+
+Each server reports how many watts its machine draws from the wall. `crunch-o-meter check` shows what it found:
+
+```
+[ ok ] Power
+       149 W from sensors; parts: CPU 45 W (from load), GPUs 60 W, other 30 W, PSU 90% efficient
+```
+
+By default it adds up the CPU's and GPUs' power, plus 30 W for the parts without a sensor (motherboard, RAM, drives, fans), then allows for a power supply that's 90% efficient. You can change both under `[power]` in `~/.config/crunch-o-meter/config.toml`:
+
+```toml
+[power]
+other_watts = 30
+psu_efficiency = 0.9
+```
+
+For the real figure, measure the machine at the wall:
+
+- with a plug-in power meter: put the reading in `watts = 350`, or
+- with a smart plug that has a local JSON API (Tasmota, Shelly and similar): set `meter_url` and `meter_field`. `config.example.toml` has examples.
+
+### Measured CPU power
+
+Linux only lets root read the CPU's energy counters (RAPL), so by default the CPU's watts are estimated from its load and its rated TDP. To measure them instead, give your user read access through a group:
+
+```bash
+sudo groupadd --system rapl
+sudo usermod -aG rapl $USER
+echo 'ACTION=="add", SUBSYSTEM=="powercap", RUN+="/usr/bin/chgrp rapl $sys$devpath/energy_uj", RUN+="/usr/bin/chmod g+r $sys$devpath/energy_uj"' | sudo tee /etc/udev/rules.d/99-crunch-o-meter-rapl.rules
+```
+
+Reboot, and `crunch-o-meter check` shows the CPU as `measured`. The kernel hides these counters because detailed power readings can leak secrets to other programs (the "Platypus" attack), so only add users you trust to the group. Don't use the `boinc` group for this: BOINC's science apps run in it.
 
 ## Troubleshooting
 

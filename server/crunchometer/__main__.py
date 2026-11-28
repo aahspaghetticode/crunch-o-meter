@@ -12,6 +12,7 @@ import argparse
 import logging
 import secrets
 import sys
+import time
 
 from . import __version__
 from .config import ConfigError, load_config
@@ -22,6 +23,7 @@ def _check(cfg) -> int:
     from .boinc_rpc import BoincClient
     from .gridcoin import GridcoinClient
     from .lact import LactReader
+    from .power import PowerSampler
     from .system import SystemSampler
 
     failures = 0
@@ -58,6 +60,17 @@ def _check(cfg) -> int:
         print(f"       {sysd['cpu']['model']}; {gpus}"
               + (f"  ({sysd['gpu_error']})" if sysd["gpu_error"] else ""))
     sampler.close()
+    power = PowerSampler(cfg.power)
+    time.sleep(1)  # RAPL gives energy used, so it needs two readings a moment apart
+    pwr = report("Power", lambda: power.sample(sysd))
+    if pwr:
+        cpu = (f"CPU {pwr['cpu_w']:.0f} W ({'measured' if pwr['cpu_source'] == 'rapl' else 'from load'})"
+               if pwr["cpu_w"] is not None else "CPU unknown")
+        print(f"       {pwr['watts']:.0f} W from {pwr['source']}; parts: {cpu}, "
+              f"GPUs {pwr['gpu_w']:.0f} W, other {pwr['other_w']:.0f} W, "
+              f"PSU {pwr['psu_efficiency']:.0%} efficient")
+        for note in pwr["notes"]:
+            print(f"       {note}")
     if cfg.lact.enabled:
         lact = report("LACT", LactReader(cfg.lact).snapshot)
         if lact:

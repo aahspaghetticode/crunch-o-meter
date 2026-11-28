@@ -21,10 +21,12 @@ Everything except `/api/health` needs `Authorization: Bearer <token>`.
 | Endpoint | Returns |
 |---|---|
 | `GET /api/summary` | all sections at once (what the app polls) |
-| `GET /api/boinc`, `/gridcoin`, `/system`, `/lact` | one section |
+| `GET /api/boinc`, `/gridcoin`, `/system`, `/lact`, `/power` | one section |
 | `GET /api/health` | `{"ok": true}`, no auth |
 
 Each section looks like `{ok, error, updated_at, data}`. When a poll fails, `data` keeps the last good result and `error` says what broke.
+
+`power` reports wall watts (`watts`, with `source` of `sensors`, `meter` or `config`), the parts it added up (`cpu_w` with `cpu_source` `rapl` or `load`, `gpu_w`, `other_w`, `psu_efficiency`), an `average` of `{watts, hours}` over the last `average_hours` once it has 10 minutes of readings, and `notes` on what's estimated. It polls every 10 seconds, after the system section, whose GPU watts and CPU load it uses. Per-minute averages are saved to `~/.local/state/crunch-o-meter/power_samples.json`.
 
 ### Tests
 
@@ -35,6 +37,17 @@ cd server
 ```
 
 The tests run against fake BOINC, wallet and LACT services. They also write `android/app/src/test/resources/sample_summary.json`, which the Android unit tests decode, so a change to the JSON on one side breaks the build on the other.
+
+### Facility earnings
+
+Facilities live in the app only: it's the one place that sees every machine. `data/Energy.kt` splits the wallet's GRC per day between machines:
+
+```
+machine's share = sum over projects (host RAC × w) / sum over projects (account RAC × w)
+w               = mag_per_rac for the project if every project has one, else 1
+```
+
+Account RAC per project is the highest `user_rac` any machine reports for it. Shares add up to less than 1 when hosts outside the app crunch for the account.
 
 ### Gridcoin estimate formula
 
@@ -103,13 +116,13 @@ The reminder appears from the third launch, at most once every four days, and on
 
 ```
 server/
-  crunchometer/        boinc_rpc, gridcoin, system (CPU/NVML/amdgpu), lact, app (FastAPI), __main__
-  tests/               fakes for BOINC, the wallet, LACT and amdgpu sysfs, plus API tests
+  crunchometer/        boinc_rpc, gridcoin, earnings, system (CPU/NVML/amdgpu), power (RAPL, smart plug), lact, app (FastAPI), __main__
+  tests/               fakes for BOINC, the wallet, LACT, amdgpu sysfs and RAPL, plus API tests
   config.example.toml
   crunch-o-meter.service
 android/app/src/main/java/com/henw/crunchometer/
   MainActivity.kt      scaffold, bottom nav, polling
-  data/                JSON models, HTTP client, settings, donation config
+  data/                JSON models, HTTP client, settings, facility cost maths, donation config
   ui/                  view model, donation dialog, screens, shared components
   widget/              Glance widget, its settings screen, background refresh
 install_deps.sh        build dependencies (Arch)

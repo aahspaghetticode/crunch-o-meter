@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from crunchometer import app as app_module
-from crunchometer import system
+from crunchometer import power, system
 from crunchometer.app import create_app
 from crunchometer.config import ConfigError, load_config
 
@@ -48,6 +48,9 @@ def client(tmp_path_factory):
     total = 1234.5678 + 2000.0 + 12.5 + 3.25 + 42.1875
     samples = [[now - (120 - m) * 60, total - (120 - m) / 60] for m in range(120)]
     (tmp / "samples.json").write_text(json.dumps({"samples": samples}))
+    # And an hour of power readings at 350 W, so the sample carries an average too.
+    minutes = [[now - (60 - m) * 60, 350.0] for m in range(60)]
+    (tmp / "power.json").write_text(json.dumps({"minutes": minutes}))
     cfg_path = tmp / "config.toml"
     cfg_path.write_text(f"""
 [server]
@@ -66,24 +69,32 @@ rate_state_file = "{tmp / 'samples.json'}"
 "https://einsteinathome.org/" = 0.002
 [system]
 poll_seconds = 0.5
+[power]
+poll_seconds = 0.5
+other_watts = 30
+psu_efficiency = 0.9
+state_file = "{tmp / 'power.json'}"
 [lact]
 socket_path = "{svc['lact_socket']}"
 config_file = "{tmp / 'lact.yaml'}"
 poll_seconds = 1
 """)
-    # One fake AMD card and no NVML, so the sample has the same GPU on every machine.
+    # One fake AMD card and no NVML, so the sample has the same GPU on every machine. A RAPL
+    # zone without a readable counter, as a non-root user sees it, so CPU watts come from load.
     fakes.make_amd_card(tmp / "sys", 1)
+    fakes.make_rapl(tmp / "sys", 0, energy_uj=None, tdp_uw=105_000_000)
     (tmp / "pci.ids").write_text(fakes.PCI_IDS)
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(system, "pynvml", None)
         mp.setattr(app_module, "SystemSampler", functools.partial(
             system.SystemSampler, sysfs_root=tmp / "sys", pci_ids=str(tmp / "pci.ids")))
+        mp.setattr(app_module, "PowerSampler", functools.partial(power.PowerSampler, sysfs_root=tmp / "sys"))
         app = create_app(load_config(cfg_path))
         with TestClient(app) as c:
             deadline = time.time() + 10
             while time.time() < deadline:
                 d = c.get("/api/summary", headers={"Authorization": f"Bearer {TOKEN}"}).json()
-                if all(d[k]["data"] for k in ("boinc", "gridcoin", "system", "lact")):
+                if all(d[k]["data"] for k in app_module.SECTIONS):
                     break
                 time.sleep(0.2)
             yield c
@@ -103,7 +114,7 @@ def test_auth_required(client):
 
 def test_all_sections_ok(client):
     d = summary(client)
-    for name in ("boinc", "gridcoin", "system", "lact"):
+    for name in app_module.SECTIONS:
         assert d[name]["ok"], (name, d[name]["error"])
 
 
@@ -161,6 +172,19 @@ def test_lact_settings_readable(client):
     assert settings["clocks_configuration.gpu_clock_offsets"] == "P0: +150"
     assert settings["fan_control_settings.curve"] == "40: 0.3, 60: 0.5, 80: 1.0"
     assert gpu["settings"][0]["key"] == "power_cap"  # priority ordering
+
+
+def test_power(client):
+    p = summary(client)["power"]["data"]
+    assert p["source"] == "sensors"
+    assert p["gpu_w"] == 301.2  # the fake AMD card
+    assert p["cpu_source"] == "load" and 0 <= p["cpu_w"] <= 105
+    assert p["watts"] == pytest.approx((p["cpu_w"] + 301.2 + 30) / 0.9, abs=0.2)
+    assert p["average"]["watts"] == pytest.approx(350, abs=50)
+    assert p["average"]["hours"] >= 0.9
+    r = client.get("/api/power", headers={"Authorization": f"Bearer {TOKEN}"})
+    assert r.json()["ok"]
+    assert client.get("/api/power").status_code == 401
 
 
 def test_write_sample_for_android(client):

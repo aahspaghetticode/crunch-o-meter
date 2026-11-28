@@ -1,10 +1,10 @@
 {
- "version": "1.0.0",
- "generated_at": 1794681239.8247273,
+ "version": "1.2.0",
+ "generated_at": 1795905796.9460177,
  "boinc": {
   "ok": true,
   "error": null,
-  "updated_at": 1794681239.7368665,
+  "updated_at": 1795905796.8159711,
   "data": {
    "projects": [
     {
@@ -108,7 +108,7 @@
  "gridcoin": {
   "ok": true,
   "error": null,
-  "updated_at": 1794681239.7274816,
+  "updated_at": 1795905796.8002963,
   "data": {
    "source": "wallet",
    "magnitude": 187.43,
@@ -151,14 +151,14 @@
  "system": {
   "ok": true,
   "error": null,
-  "updated_at": 1794681239.7928483,
+  "updated_at": 1795905796.9245296,
   "data": {
    "hostname": "henw-linux",
    "cpu": {
     "model": "11th Gen Intel(R) Core(TM) i5-11260H @ 2.60GHz",
-    "usage_percent": 0.0,
+    "usage_percent": 8.3,
     "per_core": [
-     0.0,
+     100.0,
      0.0,
      0.0,
      0.0,
@@ -172,14 +172,14 @@
      0.0
     ],
     "freq_mhz": 3200,
-    "temp_c": 94.0,
+    "temp_c": 93.0,
     "load_avg": [
-     13.63720703125,
-     13.736328125,
-     13.77783203125
+     15.27685546875,
+     14.6083984375,
+     14.40869140625
     ],
-    "mem_used_bytes": 12642172928,
-    "mem_total_bytes": 67124912128
+    "mem_used_bytes": 38890643456,
+    "mem_total_bytes": 67124867072
    },
    "gpus": [
     {
@@ -206,8 +206,8 @@
    "history": {
     "cpu": [
      0.0,
-     8.3,
-     0.0
+     0.0,
+     8.3
     ],
     "gpu": [
      [
@@ -222,7 +222,7 @@
  "lact": {
   "ok": true,
   "error": null,
-  "updated_at": 1794681239.7331848,
+  "updated_at": 1795905796.8129792,
   "data": {
    "daemon_reachable": true,
    "daemon_error": null,
@@ -266,6 +266,27 @@
       }
      ]
     }
+   ]
+  }
+ },
+ "power": {
+  "ok": true,
+  "error": null,
+  "updated_at": 1795905796.7949052,
+  "data": {
+   "watts": 368.0,
+   "source": "sensors",
+   "cpu_w": 0.0,
+   "cpu_source": "load",
+   "gpu_w": 301.2,
+   "other_w": 30,
+   "psu_efficiency": 0.9,
+   "average": {
+    "watts": 350.0,
+    "hours": 1.0
+   },
+   "notes": [
+    "CPU watts are estimated from its load. To measure them, let crunch-o-meter read RAPL (see the README)."
    ]
   }
  }

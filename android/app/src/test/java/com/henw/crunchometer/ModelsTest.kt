@@ -59,6 +59,22 @@ class ModelsTest {
         assertEquals(78.5, gpu.hotspotTempC!!, 0.001)
         assertEquals(2500.0, gpu.maxCoreClockMhz!!, 0.001)
         assertEquals(97.0, sys.history.gpu.single().last(), 0.001)
+
+        assertTrue(s.power.ok)
+        val power = requireData(s.power.data)
+        assertEquals("sensors", power.source)
+        assertEquals("load", power.cpuSource)
+        assertEquals(301.2, power.gpuW, 0.001)
+        assertEquals(30.0, power.otherW, 0.001)
+        assertEquals(350.0, requireData(power.average).watts, 50.0)
+        assertEquals(power.average!!.watts, power.billingWatts, 0.0)
+    }
+
+    @Test
+    fun olderServerHasNoPower() {
+        val s = ApiClient.json.decodeFromString(Summary.serializer(), """{"version":"1.1.0"}""")
+        assertFalse(s.power.ok)
+        assertNull(s.power.data)
     }
 
     @Test

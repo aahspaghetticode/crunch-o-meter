@@ -176,3 +176,21 @@ def make_amd_card(root, n: int, device: str = "0x744c", vendor: str = "0x1002",
     hw.mkdir(parents=True)
     for name, text in hwmon.items():
         (hw / name).write_text(text + "\n")
+
+
+def make_rapl(root, zone: int = 0, name: str = "package-0", energy_uj: int | None = 1_000_000,
+              tdp_uw: int = 105_000_000, max_range_uj: int = 262_143_328_850) -> None:
+    """A fake <root>/class/powercap/intel-rapl:<zone>. energy_uj=None leaves the counter out,
+    the way a non-root user sees it on current kernels."""
+    from pathlib import Path
+    z = Path(root, "class/powercap", f"intel-rapl:{zone}")
+    z.mkdir(parents=True)
+    (z / "name").write_text(name + "\n")
+    (z / "constraint_0_max_power_uw").write_text(f"{tdp_uw}\n")
+    (z / "max_energy_range_uj").write_text(f"{max_range_uj}\n")
+    if energy_uj is not None:
+        (z / "energy_uj").write_text(f"{energy_uj}\n")
+    sub = Path(root, "class/powercap", f"intel-rapl:{zone}:0")  # core sub-zone: not counted
+    sub.mkdir()
+    (sub / "name").write_text("core\n")
+    (sub / "energy_uj").write_text("5\n")

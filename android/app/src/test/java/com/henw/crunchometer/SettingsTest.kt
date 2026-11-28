@@ -1,6 +1,7 @@
 package com.henw.crunchometer
 
 import com.henw.crunchometer.data.AppSettings
+import com.henw.crunchometer.data.Facility
 import com.henw.crunchometer.data.Server
 import com.henw.crunchometer.data.SettingsStore
 import org.junit.Assert.assertEquals
@@ -56,5 +57,23 @@ class SettingsTest {
         assertEquals("cruncher-host", s.displayName("cruncher-host"))
         assertEquals("Garage", s.copy(name = " Garage ").displayName("cruncher-host"))
         assertEquals("box", Server(url = "box.tail1234.ts.net:8765").displayName())
+    }
+
+    @Test
+    fun facilitiesRoundTrip() {
+        val list = listOf(Facility(id = "g", name = "Garage", ratePerKwh = 0.1825))
+        assertEquals(list, SettingsStore.decodeFacilities(SettingsStore.encodeFacilities(list)))
+        assertTrue(SettingsStore.decodeFacilities(null).isEmpty())
+        assertTrue(SettingsStore.decodeFacilities("{nope").isEmpty())
+    }
+
+    @Test
+    fun serversSavedBeforeFacilitiesHaveNone() {
+        val old = SettingsStore.decodeServers("""[{"id":"a","url":"u","token":"t"}]""", null, null)
+        assertNull(old.single().facilityId)
+        val s = AppSettings(servers = listOf(Server(id = "a", facilityId = "g")), facilities = listOf(Facility(id = "g")))
+        assertEquals("g", s.facilityOf(s.servers.single())!!.id)
+        val back = SettingsStore.decodeServers(SettingsStore.encodeServers(s.servers), null, null)
+        assertEquals("g", back.single().facilityId)
     }
 }

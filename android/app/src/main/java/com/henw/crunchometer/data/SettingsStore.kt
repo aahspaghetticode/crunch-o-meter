@@ -15,6 +15,8 @@ data class Server(
     val name: String = "",
     val url: String = "",
     val token: String = "",
+    /** The [Facility] it's in, if any. */
+    val facilityId: String? = null,
 ) {
     val isConfigured: Boolean get() = url.isNotBlank() && token.isNotBlank()
 
@@ -33,6 +35,15 @@ data class Server(
     }
 }
 
+/** A place with its own electricity bill: home, the garage, a rented rack. */
+@Serializable
+data class Facility(
+    val id: String = Server.newId(),
+    val name: String = "",
+    /** Price of one kWh, in [AppSettings.currency]. */
+    val ratePerKwh: Double = 0.0,
+)
+
 /** Which background alerts are on. All off until the user turns them on. */
 data class AlertSettings(
     val offline: Boolean = false,
@@ -50,8 +61,16 @@ data class AppSettings(
     val selectedId: String? = null,
     val refreshSeconds: Int = 5,
     val alerts: AlertSettings = AlertSettings(),
+    val facilities: List<Facility> = emptyList(),
+    /** Symbol shown with money amounts. */
+    val currency: String = "$",
+    /** What one GRC is worth in [currency], for profit and loss. Null = not set. */
+    val grcPrice: Double? = null,
 ) {
     val isConfigured: Boolean get() = servers.any { it.isConfigured }
+
+    /** [server]'s facility, or null if it's in none (or its facility was deleted). */
+    fun facilityOf(server: Server): Facility? = facilities.firstOrNull { it.id == server.facilityId }
 
     /** The machine the Tasks/Gridcoin/System tabs show. Falls back to the first one. */
     val selected: Server? get() = serverFor(selectedId)
@@ -91,6 +110,9 @@ class SettingsStore(context: Context) {
                 tooHot = prefs.getBoolean(KEY_ALERT_HOT, false),
                 maxTempC = prefs.getInt(KEY_ALERT_MAX_TEMP, 85),
             ),
+            facilities = decodeFacilities(prefs.getString(KEY_FACILITIES, null)),
+            currency = prefs.getString(KEY_CURRENCY, null) ?: "$",
+            grcPrice = prefs.getString(KEY_GRC_PRICE, null)?.toDoubleOrNull(),
         )
         // Versions before multi-machine support kept one server_url/token pair. Move it
         // into the list once, and drop the old keys so there's one copy of the token.
@@ -107,6 +129,9 @@ class SettingsStore(context: Context) {
         putBoolean(KEY_ALERT_ERRORS, s.alerts.taskErrors)
         putBoolean(KEY_ALERT_HOT, s.alerts.tooHot)
         putInt(KEY_ALERT_MAX_TEMP, s.alerts.maxTempC)
+        putString(KEY_FACILITIES, encodeFacilities(s.facilities))
+        putString(KEY_CURRENCY, s.currency)
+        if (s.grcPrice != null) putString(KEY_GRC_PRICE, s.grcPrice.toString()) else remove(KEY_GRC_PRICE)
         remove(KEY_LEGACY_URL)
         remove(KEY_LEGACY_TOKEN)
     }
@@ -139,11 +164,21 @@ class SettingsStore(context: Context) {
         private const val KEY_ALERT_ERRORS = "alert_task_errors"
         private const val KEY_ALERT_HOT = "alert_too_hot"
         private const val KEY_ALERT_MAX_TEMP = "alert_max_temp_c"
+        private const val KEY_FACILITIES = "facilities"
+        private const val KEY_CURRENCY = "currency"
+        private const val KEY_GRC_PRICE = "grc_price"
         private const val KEY_LAUNCHES = "donation_launches"
         private const val KEY_LAST_PROMPT = "donation_last_prompt_ms"
         private const val KEY_SILENCED = "donation_silenced"
 
         private val listSerializer = ListSerializer(Server.serializer())
+        private val facilitiesSerializer = ListSerializer(Facility.serializer())
+
+        internal fun encodeFacilities(facilities: List<Facility>): String =
+            ApiClient.json.encodeToString(facilitiesSerializer, facilities)
+
+        internal fun decodeFacilities(json: String?): List<Facility> =
+            json?.let { runCatching { ApiClient.json.decodeFromString(facilitiesSerializer, it) }.getOrNull() }.orEmpty()
 
         internal fun encodeServers(servers: List<Server>): String =
             ApiClient.json.encodeToString(listSerializer, servers.map { it.copy(url = it.url.trim(), token = it.token.trim()) })

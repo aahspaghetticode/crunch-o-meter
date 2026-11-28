@@ -25,6 +25,7 @@ import com.henw.crunchometer.data.Cpu
 import com.henw.crunchometer.data.Gpu
 import com.henw.crunchometer.data.LactData
 import com.henw.crunchometer.data.LactGpu
+import com.henw.crunchometer.data.PowerData
 import com.henw.crunchometer.data.Section
 import com.henw.crunchometer.data.SystemData
 import com.henw.crunchometer.ui.components.BigNumber
@@ -37,12 +38,14 @@ import com.henw.crunchometer.ui.components.Sparkline
 import com.henw.crunchometer.ui.components.StatRow
 import com.henw.crunchometer.ui.components.fmt
 import com.henw.crunchometer.ui.components.formatBytes
+import com.henw.crunchometer.ui.components.formatDuration
 import java.util.Locale
 
 @Composable
 fun SystemScreen(
     system: Section<SystemData>,
     lact: Section<LactData>,
+    power: Section<PowerData>,
     contentPadding: PaddingValues,
 ) {
     val sys = system.data
@@ -55,6 +58,8 @@ fun SystemScreen(
                 GpuCard(gpu, sys.history.gpu.getOrNull(gpu.index).orEmpty())
             }
         }
+        // Older servers have no power section; leave the card out rather than show an error.
+        if (power.data != null || power.updatedAt != null) item { PowerCard(power) }
         item { LactCard(lact) }
     }
 }
@@ -139,6 +144,43 @@ private fun GpuCard(gpu: Gpu, history: List<Double>) {
         StatRow("Memory clock", "${fmt(gpu.memClockMhz, "")} / ${fmt(gpu.maxMemClockMhz, " MHz")}")
         StatRow("Memory controller", fmt(gpu.memUtilPercent, "%"))
         StatRow("Fan", fmt(gpu.fanPercent, "%"))
+    }
+}
+
+@Composable
+private fun PowerCard(section: Section<PowerData>) {
+    val c = MaterialTheme.colorScheme
+    val p = section.data
+    SectionCard(
+        title = "Power draw",
+        trailing = {
+            when (p?.source) {
+                "meter" -> Pill("smart plug", c.primaryContainer, c.onPrimaryContainer)
+                "config" -> Pill("set on server", c.surfaceContainerHighest, c.onSurfaceVariant)
+                "sensors" -> Pill("from sensors", c.surfaceContainerHighest, c.onSurfaceVariant)
+                else -> {}
+            }
+        },
+    ) {
+        section.error?.let { ErrorBanner(it) }
+        if (p == null) return@SectionCard
+        BigNumber(fmt(p.watts, " W"), "from the wall")
+        p.average?.let { StatRow("Average, last ${formatDuration(it.hours * 3600)}", fmt(it.watts, " W")) }
+        StatRow(
+            "CPU",
+            fmt(p.cpuW, " W") + when (p.cpuSource) {
+                "rapl" -> " (measured)"
+                "load" -> " (from load)"
+                else -> ""
+            },
+        )
+        StatRow("GPUs", fmt(p.gpuW, " W", 1))
+        StatRow("Other parts", fmt(p.otherW, " W"))
+        StatRow("PSU efficiency", fmt(p.psuEfficiency * 100, "%"))
+        if (p.source != "sensors") {
+            EmptyNote("The parts above are from the sensors, for comparison.")
+        }
+        p.notes.forEach { EmptyNote(it) }
     }
 }
 

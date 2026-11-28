@@ -69,6 +69,21 @@ fun formatNumber(value: Double?, decimals: Int = 0): String =
 fun fmt(value: Double?, suffix: String, decimals: Int = 0): String =
     if (value == null) "—" else formatNumber(value, decimals) + suffix
 
+/** "$2.15", "-$0.92", with the user's currency [symbol]. */
+fun formatMoney(value: Double?, symbol: String, decimals: Int = 2): String {
+    if (value == null) return "—"
+    val digits = formatNumber(abs(value), decimals)
+    val sign = if (value < 0 && digits.any { it in '1'..'9' }) "-" else ""
+    return sign + symbol + digits
+}
+
+/** Small prices: 2 to 4 decimals, so $0.15/kWh and a $0.0045 GRC both read naturally. */
+fun formatPrice(value: Double?, symbol: String): String =
+    formatMoney(value, symbol, 4).replace(Regex("(\\.\\d\\d\\d*?)0+$"), "$1")
+
+/** A number as typed: no exponent, no trailing zeros. 0.0008 -> "0.0008", 2.0 -> "2". */
+fun plainNumber(value: Double): String = java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+
 // ---- building blocks -------------------------------------------------------
 
 @Composable

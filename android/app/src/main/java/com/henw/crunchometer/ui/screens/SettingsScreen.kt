@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -47,8 +48,11 @@ import com.henw.crunchometer.data.AlertSettings
 import com.henw.crunchometer.data.AppSettings
 import com.henw.crunchometer.data.DonationState
 import com.henw.crunchometer.data.Donations
+import com.henw.crunchometer.data.Facility
 import com.henw.crunchometer.data.Server
 import com.henw.crunchometer.ui.components.SectionCard
+import com.henw.crunchometer.ui.components.formatPrice
+import com.henw.crunchometer.ui.components.plainNumber
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -60,6 +64,10 @@ fun SettingsScreen(
     onDeleteServer: (String) -> Unit,
     onRefreshChange: (Int) -> Unit,
     onAlertsChange: (AlertSettings) -> Unit,
+    onSaveFacility: (Facility, Set<String>) -> Unit,
+    onDeleteFacility: (String) -> Unit,
+    onCurrencyChange: (String) -> Unit,
+    onGrcPriceChange: (Double?) -> Unit,
     onTest: suspend (Server) -> String,
     donations: DonationState,
     onShowDonation: () -> Unit,
@@ -110,6 +118,8 @@ fun SettingsScreen(
                 FilledTonalButton(onClick = { editingId = Server.newId() }) { Text("Add machine") }
             }
         }
+
+        FacilitiesCard(settings, nameOf, onSaveFacility, onDeleteFacility, onCurrencyChange, onGrcPriceChange)
 
         SectionCard(title = "Refresh every ${refresh.roundToInt()} s") {
             Slider(
@@ -185,6 +195,191 @@ private fun AlertsCard(alerts: AlertSettings, onChange: (AlertSettings) -> Unit)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
                 )
             }) { Text("Open notification settings") }
+        }
+    }
+}
+
+/** "0,15" and "0.15" both mean 0.15; null for anything that isn't a number of zero or more. */
+internal fun parseAmount(text: String): Double? =
+    text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 && it.isFinite() }
+
+@Composable
+private fun FacilitiesCard(
+    settings: AppSettings,
+    nameOf: (Server) -> String,
+    onSave: (Facility, Set<String>) -> Unit,
+    onDelete: (String) -> Unit,
+    onCurrencyChange: (String) -> Unit,
+    onGrcPriceChange: (Double?) -> Unit,
+) {
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val id = editingId
+    if (id != null) {
+        val existing = settings.facilities.firstOrNull { it.id == id }
+        FacilityEditor(
+            initial = existing ?: Facility(id = id),
+            isNew = existing == null,
+            settings = settings,
+            nameOf = nameOf,
+            onSave = { f, servers -> onSave(f, servers); editingId = null },
+            onDelete = { onDelete(id); editingId = null },
+            onCancel = { editingId = null },
+        )
+        return
+    }
+    var currency by rememberSaveable(settings.currency) { mutableStateOf(settings.currency) }
+    var price by rememberSaveable { mutableStateOf(settings.grcPrice?.let(::plainNumber) ?: "") }
+
+    SectionCard(title = "Facilities") {
+        Text(
+            "Group machines by where they're plugged in, to see what their electricity costs " +
+                "against the Gridcoin they earn.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        settings.facilities.forEach { f ->
+            val count = settings.servers.count { it.facilityId == f.id }
+            Row(
+                Modifier.fillMaxWidth().clickable { editingId = f.id }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(f.name.ifBlank { "Facility" }, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "${formatPrice(f.ratePerKwh, settings.currency)} per kWh · " +
+                            "$count ${if (count == 1) "machine" else "machines"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text("Edit", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        FilledTonalButton(onClick = { editingId = Server.newId() }) { Text("Add facility") }
+        if (settings.facilities.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = currency,
+                    onValueChange = {
+                        currency = it.take(4)
+                        if (currency.isNotBlank()) onCurrencyChange(currency.trim())
+                    },
+                    label = { Text("Currency") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = price,
+                    onValueChange = {
+                        price = it
+                        if (it.isBlank()) onGrcPriceChange(null) else parseAmount(it)?.let(onGrcPriceChange)
+                    },
+                    label = { Text("GRC price") },
+                    placeholder = { Text("optional") },
+                    isError = price.isNotBlank() && parseAmount(price) == null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(2f),
+                )
+            }
+            Text(
+                "With a GRC price, each facility shows its profit or loss. Without one, it shows " +
+                    "what each GRC costs you in electricity.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FacilityEditor(
+    initial: Facility,
+    isNew: Boolean,
+    settings: AppSettings,
+    nameOf: (Server) -> String,
+    onSave: (Facility, Set<String>) -> Unit,
+    onDelete: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    var name by rememberSaveable(initial.id) { mutableStateOf(initial.name) }
+    var rate by rememberSaveable(initial.id) {
+        mutableStateOf(if (isNew) "" else plainNumber(initial.ratePerKwh))
+    }
+    var members by rememberSaveable(initial.id) {
+        mutableStateOf(settings.servers.filter { it.facilityId == initial.id }.map { it.id })
+    }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    val parsedRate = parseAmount(rate)
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${initial.name.ifBlank { "this facility" }}?") },
+            text = { Text("Its machines stay, in no facility.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+
+    SectionCard(title = if (isNew) "Add facility" else "Edit facility") {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Name") },
+            placeholder = { Text("Home, Garage, Office…") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = rate,
+            onValueChange = { rate = it },
+            label = { Text("Electricity price per kWh (${settings.currency})") },
+            supportingText = { Text("From your bill. Include delivery and taxes for the real cost.") },
+            isError = rate.isNotBlank() && parsedRate == null,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text("Machines here", style = MaterialTheme.typography.titleSmall)
+        if (settings.servers.isEmpty()) {
+            Text("Add a machine first.", style = MaterialTheme.typography.bodySmall)
+        }
+        settings.servers.forEach { server ->
+            val checked = server.id in members
+            val elsewhere = settings.facilityOf(server)?.takeIf { it.id != initial.id }
+            Row(
+                Modifier.fillMaxWidth().clickable {
+                    members = if (checked) members - server.id else members + server.id
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = checked, onCheckedChange = null)
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text(nameOf(server), style = MaterialTheme.typography.bodyLarge)
+                    if (elsewhere != null) {
+                        Text(
+                            if (checked) "Moves here from ${elsewhere.name}" else "In ${elsewhere.name}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(
+                enabled = name.isNotBlank() && parsedRate != null,
+                onClick = {
+                    onSave(initial.copy(name = name.trim(), ratePerKwh = parsedRate ?: 0.0), members.toSet())
+                },
+            ) { Text("Save") }
+            TextButton(onClick = onCancel) { Text("Cancel") }
+            if (!isNew) {
+                TextButton(onClick = { confirmDelete = true }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            }
         }
     }
 }

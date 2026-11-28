@@ -1,0 +1,3 @@
+Facilities: group machines by where they're plugged in, set each place's electricity price per kWh, and see what they cost to run against the Gridcoin they earn. Enter a GRC price to see profit or loss per day and month. Needs server 1.2.0.
+
+System tab: a power draw card with the machine's watts from the wall and its 24-hour average.

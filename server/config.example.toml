@@ -43,6 +43,25 @@ poll_seconds = 300
 poll_seconds = 2
 history_samples = 150
 
+[power]
+# Watts this machine draws from the wall, for the app's electricity cost. By default
+# it adds up CPU power (RAPL), GPU power and other_watts, divided by psu_efficiency.
+# Run `crunch-o-meter check` to see what it finds. Defaults shown.
+# other_watts = 30          # motherboard, RAM, drives, fans: parts with no power sensor
+# psu_efficiency = 0.9      # 80 Plus Gold is about 0.9, Bronze about 0.85
+# cpu_watts = 0             # CPU watts at full load if RAPL can't be read (0 = its TDP)
+# average_hours = 24        # the app bills on the average over this window
+#
+# Measured it at the wall with a plug-in meter? Put the number here; it replaces the above.
+# watts = 0
+#
+# Or read a smart plug every poll. Its JSON status URL, and the field holding watts:
+#   Tasmota:     meter_url = "http://plug.lan/cm?cmnd=Status%2010"   meter_field = "StatusSNS.ENERGY.Power"
+#   Shelly Gen1: meter_url = "http://plug.lan/meter/0"               meter_field = "power"
+#   Shelly Gen2: meter_url = "http://plug.lan/rpc/Switch.GetStatus?id=0"  meter_field = "apower"
+# meter_url = ""
+# meter_field = ""
+
 [lact]
 enabled = true
 socket_path = "/run/lactd.sock"
